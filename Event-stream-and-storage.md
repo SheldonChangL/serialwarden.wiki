@@ -31,11 +31,20 @@ Bytes sent to the device, with attribution.
 ```json
 {"seq": 812046, "t_mono": 123458.001, "t_wall": "...", "kind": "tx",
  "data_b64": "c3RhdHVzCg==",
- "client": "claude-code", "client_type": "agent", "client_pid": 5140,
- "gate": "whitelist", "approved_by": null}
+ "client": "claude-code:5140", "client_type": "agent",
+ "gate": "whitelist:^status$"}
 ```
 
-`gate` records which decision path allowed the write: `whitelist`, `human_rw`, or `approved`. When `approved`, `approved_by` names the deciding operator.
+`client` is already the kernel-verified `name:pid` pair (`SO_PEERCRED`/
+`LOCAL_PEERCRED`, not a client-supplied field) — there is no separate
+`client_pid` field. `gate` is a single string carrying its own full detail
+rather than an enum plus a companion field: `human_rw` for an operator's
+direct (ungated) write, `whitelist:<pattern>` for a rule an agent's write
+matched immediately, or `approved_by:<name:pid>` for one a human approved
+out of the pending queue — there is no separate `approved_by` field either;
+when present, it's the trailing component of `gate` itself. A whitelisted or
+human write gets no separate `gate`-kind record at all (see below) — this
+`tx` record's own `gate` field *is* its complete audit trail.
 
 ### event
 
@@ -69,7 +78,7 @@ Write requests and their outcomes, including the ones that never reached the dev
  "matched_rule": "danger:erase"}
 ```
 
-`action` is one of `request`, `allow`, `deny`, `approve`. A denied request keeps its full payload — knowing exactly what an agent tried to send is the point.
+`action` is one of `request`, `deny`, `approve` in practice. There is deliberately no `allow`: an immediately-whitelisted or human write never gets a `gate`-kind record at all, since the eventual `tx` record's own `gate` field (see above) already *is* that write's audit trail — writing a second record would only duplicate it. A denied request keeps its full payload — knowing exactly what an agent tried to send is the point.
 
 ## Storage layout
 
@@ -77,7 +86,7 @@ Write requests and their outcomes, including the ones that never reached the dev
 ~/.local/share/serialwrap/            (or ~/Library/Application Support/serialwrap/)
   devices/
     usb-1a86_7523_A5069RR4/
-      profile.toml                    port settings, persisted per device
+      profile.json                    port settings, persisted per device
       segments/
         000000000000.jsonl            named by starting seq
         000000524288.jsonl

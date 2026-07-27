@@ -20,7 +20,16 @@ serialwrap separates **ownership of the port** from **use of the data**. A daemo
 
 ## Status
 
-Pre-implementation. Design is settled; M0 (workspace and CI) is the next step.
+M0-M6 complete: workspace/CI, mock-device test fixture, device detection and
+hotplug, the recording engine, port I/O and configuration, the UDS client
+protocol, the full CLI (`tail`/`write`/`config`/`clients`/`run`/`export`/
+`audit`/`approvals`/`service install`), the MCP bridge (read tools plus gated
+write), the write gate and approval flow, the embedded web GUI (live log,
+timeline, approval cards, clients/audit/export panels), and packaging
+(Homebrew, a Linux install script/deb, launchd/systemd service units). See
+the [README](https://github.com/SheldonChangL/serialwrap#readme) for
+installation and [TASKS.md](https://github.com/SheldonChangL/serialwrap/blob/main/TASKS.md)
+for the full task-by-task history.
 
 Target platforms are macOS and Linux, shipped as a single Rust binary.
 
