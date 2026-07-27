@@ -101,7 +101,7 @@ The index records a checkpoint every few thousand records, mapping sequence numb
 
 ## Cursors
 
-A cursor is a sequence number. `read_since(cursor, max_bytes)` returns records after it plus the next cursor to use.
+A cursor is a sequence number. `read_since(cursor, max_bytes)` returns records after it plus the next cursor to use. `subscribe(since_cursor)` accepts the same cursor to resume a push stream exactly where an earlier `tail`/`read_since` call left off, with no gap and no duplicate in between (see [Client protocol](Client-protocol)).
 
 Cursors remain valid until the ring evicts their data, at which point queries return an explicit `data_aged_out` error carrying the oldest available sequence number. They never return empty results for aged-out ranges — an agent resuming after a long pause must be able to distinguish "nothing new happened" from "you missed 40 minutes".
 
@@ -113,7 +113,9 @@ Reads pass through transformations that exist so a display surface — a termina
 
 **Line assembly.** Chunks are joined into lines. A trailing incomplete line is marked as such and never matched by `wait_for`, which is what prevents the classic partial-read bug where `Temp: 25` matches before `.7 C` arrives.
 
-**Binary detection.** A region whose proportion of invalid UTF-8 crosses a threshold is presented as a length plus a hex preview of the first 64 bytes rather than as replacement characters. Raw bytes remain available on request and in `bin` export.
+**Byte fidelity carries through assembly.** An assembled line keeps its exact original bytes internally, not just a lossy-decoded string — the recorder's "bytes, not characters" guarantee would otherwise quietly end at the query layer. `text` (a lossy UTF-8 decode, for display and `wait_for`'s own regex matching) is a convenience derived from those bytes, never the only copy of them. On the wire, a line whose bytes aren't valid UTF-8 carries both: `text` for display, and `raw_b64` — the exact original bytes, base64-encoded — for anything that needs byte-exactness. A line that's already valid UTF-8 omits `raw_b64`, since `text`'s own bytes already are the original ones verbatim; this keeps the common case (ordinary text log lines) free of the ~33% base64 overhead. See [Client protocol](Client-protocol)'s "Assembled line shape" for the exact wire fields.
+
+**Binary detection.** A region whose proportion of invalid UTF-8 crosses a threshold is presented as a length plus a hex preview of the first 64 bytes rather than as replacement characters. Raw bytes remain available on request (via `raw_b64` on the assembled line itself, since not every consumer wants to unconditionally pay the encoding cost) and in `bin` export.
 
 **Repeated-line collapsing.** Three or more consecutive identical lines collapse to one line plus a count and a time range.
 
