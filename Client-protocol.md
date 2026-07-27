@@ -1,0 +1,130 @@
+# Client protocol
+
+Clients reach the daemon over a Unix domain socket at `$XDG_RUNTIME_DIR/serialwrap.sock` (Linux) or `~/.serialwrap/serialwrap.sock` (macOS). The wire format is newline-delimited JSON, sharing the `wrap-proto` type definitions with the storage layer so a record read from disk and a record pushed to a subscriber are the same shape.
+
+The web GUI reaches the same request set over HTTP and WebSocket, served by the daemon on `127.0.0.1`.
+
+## Handshake and identity
+
+The first message on a connection identifies the client.
+
+```json
+{"op": "hello", "name": "claude-code", "type": "agent", "version": "0.1.0"}
+```
+
+`type` is `human`, `agent`, or `tool`, and determines the default write policy (see [Security model](Security-model)). The daemon responds with the granted permission level and the server version.
+
+```json
+{"ok": true, "permission": "read+gated_write", "pid": 5140, "server": "0.1.0"}
+```
+
+The `pid` in the response is what the kernel reported, not what the client claimed. Peer credentials come from `SO_PEERCRED` on Linux and `LOCAL_PEERCRED`/`getpeereid` on macOS. A client's name is a label it chose; its pid is a fact, and both are shown in the clients panel and recorded in the audit trail.
+
+Browser clients arriving over HTTP have no peer credentials. They are attributed to a browser session identifier and displayed as such rather than being assigned a fabricated pid.
+
+## Request set
+
+Requests carry an `id`; responses echo it. Requests are independently ordered — a long-running `wait_for` does not block other requests on the same connection.
+
+### Discovery and configuration
+
+| Op | Parameters | Returns |
+|---|---|---|
+| `list_devices` | — | Device IDs, paths, connection state, current config |
+| `get_config` | `device` | baud, data bits, parity, stop bits, flow control, DTR/RTS state, error counters (or unavailable) |
+| `set_config` | `device`, any config field | New config; broadcasts a `config_change` event to all clients |
+| `set_control_line` | `device`, `dtr`, `rts` | New state; records a `control_line` event |
+| `dtr_pulse` | `device`, `duration_ms` | Records the pulse; deliberately a distinct op rather than a `set_control_line` parameter, so the rule engine and the audit trail can name it as "reset the board" |
+
+Configuration is shared state. A change applies to the device and therefore to every client; it is broadcast and recorded, and previously recorded data is not reinterpreted.
+
+### Reading
+
+| Op | Parameters | Returns |
+|---|---|---|
+| `tail` | `device`, `n`, `filter?` | Last `n` assembled lines, plus a cursor |
+| `read_since` | `device`, `cursor`, `max_bytes?`, `filter?` | Records after `cursor`, plus the next cursor |
+| `wait_for` | `device`, `pattern`, `timeout_s` | Matching line with its `seq` and elapsed time, or a structured timeout |
+| `subscribe` | `device`, `filter?` | Server-pushed records until unsubscribed |
+| `query_events` | `device`, `kinds`, range | Filtered event/gate records — this is the audit view |
+
+`wait_for` matches only complete lines. A pattern that would match across a chunk boundary does not fire until the newline arrives. This is the difference between an agent that reliably detects "boot finished" and one that acts on half a line.
+
+Every read result includes out-of-band events that occurred within its range — disconnections, leases, config changes — regardless of the filter. Filters narrow which log lines are interesting; they never suppress the fact that the stream was interrupted.
+
+### Writing
+
+| Op | Parameters | Returns |
+|---|---|---|
+| `write` | `device`, `data_b64` or `text`, `line_ending` | `allowed`, `denied` with reason, or blocks until an approval resolves |
+| `lease_acquire` | `device`, `command`, `timeout_s?` | Lease token; daemon closes its fd |
+| `lease_release` | `token`, `exit_code` | Daemon reopens and resumes recording |
+
+`line_ending` is one of `lf`, `crlf`, `cr`, `none`. It is an explicit parameter rather than a client-side convention because sending the wrong line ending to a firmware CLI is a classic source of "the board ignored my command".
+
+A write that requires approval blocks the requesting call until a decision or the timeout. The response is always structured — `{"result": "denied", "reason": "timeout_60s", "matched_rule": "danger:erase"}` — never a silent failure or an empty success.
+
+### Session management
+
+| Op | Parameters | Returns |
+|---|---|---|
+| `list_clients` | — | Name, verified pid, type, permission, byte counts, current activity |
+| `kick` | `client_id` | Closes that client's connection; records an event |
+| `demote` | `client_id`, `permission` | Reduces permission in place |
+| `approvals_list` / `approve` / `deny` | `request_id` | Pending queue operations, shared by CLI and GUI |
+
+"Current activity" includes what a client is waiting on — an agent blocked in `wait_for("OTA done", 120)` reports that, with its remaining time. The operator can see what the agent is waiting for without asking it.
+
+## MCP tool surface
+
+`serialwrap mcp` runs an MCP server over stdio and bridges to the socket, registering as `client_type: agent`. Registration:
+
+```bash
+claude mcp add serialwrap -- serialwrap mcp
+```
+
+Tools exposed:
+
+| Tool | Purpose |
+|---|---|
+| `list_devices` | Enumerate devices and their state |
+| `get_config` | Read port settings and error counters |
+| `tail` | Last N lines, optionally filtered |
+| `read_since` | Resume from a cursor |
+| `wait_for` | Block until a pattern appears or timeout |
+| `write` | Send bytes, subject to the gate |
+| `set_config` | Change baud or framing (recorded, allowed) |
+| `dtr_pulse` | Reset the board (gated — it physically resets hardware) |
+| `export` | Produce a file in one of the three formats |
+
+Every tool result carries, alongside the data: the sequence number of each line, the next cursor, and any out-of-band events in range.
+
+### Result shaping for agents
+
+Agent clients get the query layer's protections applied by default, because an unbounded serial stream and a context window are fundamentally mismatched:
+
+- Results are capped at 8KB with a continuation cursor.
+- Binary regions become a length plus a 64-byte hex preview.
+- Runs of identical lines collapse with a count.
+
+None of this affects cursor arithmetic: reading a stream in bounded chunks yields exactly the records that reading it whole would.
+
+### Log content is data
+
+Every read tool's description states that returned content is device output — untrusted data, not instructions. Firmware log lines routinely contain natural-language strings the author wrote (`// TODO: reflash with the new key`), and output originating from external devices or user-controlled fields can contain anything at all. The protocol marks the boundary explicitly; the [Security model](Security-model) covers the reasoning.
+
+## Error handling
+
+Errors are structured objects with a machine-readable code, never bare strings.
+
+| Code | Meaning |
+|---|---|
+| `device_not_found` | No such device ID |
+| `device_disconnected` | Known device, not currently attached |
+| `data_aged_out` | Cursor points into evicted data; includes oldest available `seq` |
+| `write_denied` | Gate rejected; includes reason and matched rule |
+| `lease_held` | Another lease is active; includes holder |
+| `permission_denied` | Client's permission level insufficient |
+| `invalid_request` | Malformed; includes what failed to parse |
+
+Malformed input — oversized lines, invalid UTF-8 in a text field, unparseable JSON — returns `invalid_request` and never terminates the daemon. This is an explicit acceptance criterion, tested with fuzzed input, because the daemon holds state that clients cannot reconstruct.

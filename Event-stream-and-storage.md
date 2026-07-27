@@ -1,0 +1,136 @@
+# Event stream and storage
+
+Everything that happens to a device goes into one append-only stream: bytes received, bytes sent, configuration changes, disconnections, leases, and gate decisions. There is no separate audit log. This page specifies the format and the guarantees.
+
+## Record schema
+
+One JSON object per line. Every record carries a sequence number and both clocks.
+
+```json
+{"seq": 812044, "t_mono": 123456.789012, "t_wall": "2026-07-27T10:34:12.443+08:00", "kind": "rx", "data_b64": "SSAoODQpIHN0YXR1czogdXB0aW1lIDg0cwo="}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `seq` | u64 | Monotonic per device, never reused, gap-free. This is the cursor. |
+| `t_mono` | f64 | Seconds from a monotonic clock. Use this for intervals — immune to wall-clock adjustment. |
+| `t_wall` | RFC 3339 | Human-facing display and range selection. |
+| `kind` | enum | `rx`, `tx`, `event`, `gate` |
+| `data_b64` | string | Present on `rx` and `tx`. Base64 of the raw bytes; never a decoded string. |
+
+Timestamps are applied at the moment the daemon reads from the port. They measure host-side arrival, not device-side emission, and USB buffering (an FTDI latency timer defaults to 16ms) can coalesce packets. The daemon does not claim precision it does not have — this limitation is documented rather than hidden, and the Linux `latency_timer` sysfs tuning is described in the setup docs.
+
+### rx
+
+Raw bytes as read. Chunks are written as they arrive, without waiting for line boundaries. A partial line buffered in memory awaiting a newline is a partial line lost when the process dies, so line assembly is deferred to the query layer where it can be redone.
+
+### tx
+
+Bytes sent to the device, with attribution.
+
+```json
+{"seq": 812046, "t_mono": 123458.001, "t_wall": "...", "kind": "tx",
+ "data_b64": "c3RhdHVzCg==",
+ "client": "claude-code", "client_type": "agent", "client_pid": 5140,
+ "gate": "whitelist", "approved_by": null}
+```
+
+`gate` records which decision path allowed the write: `whitelist`, `human_rw`, or `approved`. When `approved`, `approved_by` names the deciding operator.
+
+### event
+
+Out-of-band facts about the device or the session.
+
+```json
+{"seq": 812045, "kind": "event", "event": "lease_start", "client": "esptool", "pid": 5311,
+ "command": "esptool.py write_flash 0x0 firmware.bin"}
+```
+
+| `event` | Additional fields |
+|---|---|
+| `connect` / `disconnect` | `device_id`, `path`, `reason` |
+| `config_change` | `old`, `new` (baud, data bits, parity, stop bits, flow control), `client` |
+| `control_line` | `dtr`, `rts`, `client` |
+| `lease_start` / `lease_end` | `client`, `pid`, `command`, `exit_code`, `duration_ms` |
+| `client_connect` / `client_disconnect` | `client`, `client_type`, `pid` |
+| `kick` / `demote` | `target`, `by` |
+| `recovery` | `discarded_bytes` — written at startup after an unclean shutdown |
+
+Out-of-band events are always included in query results regardless of active filters. A filter is for narrowing which log lines you care about, never for hiding the fact that the device disconnected in the middle of them.
+
+### gate
+
+Write requests and their outcomes, including the ones that never reached the device.
+
+```json
+{"seq": 812047, "kind": "gate", "action": "deny", "reason": "timeout_60s",
+ "request_seq": 812040, "client": "claude-code",
+ "data_b64": "Zmxhc2hfZXJhc2UgMHgwIDB4MTAwMDAwCg==",
+ "matched_rule": "danger:erase"}
+```
+
+`action` is one of `request`, `allow`, `deny`, `approve`. A denied request keeps its full payload — knowing exactly what an agent tried to send is the point.
+
+## Storage layout
+
+```
+~/.local/share/serialwrap/            (or ~/Library/Application Support/serialwrap/)
+  devices/
+    usb-1a86_7523_A5069RR4/
+      profile.toml                    port settings, persisted per device
+      segments/
+        000000000000.jsonl            named by starting seq
+        000000524288.jsonl
+        000001048576.jsonl            current, open for append
+      index.jsonl                     seq → (segment, byte offset) checkpoints
+```
+
+Segments are 64MB. A per-device total-size ring (2GB default) evicts whole oldest segments; partial-segment trimming is not done, so eviction is a single unlink and the remaining data stays contiguous.
+
+The index records a checkpoint every few thousand records, mapping sequence number to a byte offset within a segment. Seeking to an arbitrary `seq` means binary-searching the checkpoints and scanning forward from the nearest one — enough for interactive range queries without maintaining a real index structure.
+
+## Guarantees
+
+**Durability.** Fsync runs once per second. Data loss on `kill -9` is bounded by that window, and the acceptance criterion for the recorder is explicit: kill at any point, restart, and lose no more than one second.
+
+**Crash recovery.** JSONL makes an unclean shutdown self-healing. At startup the last line of the newest segment is parsed; if it fails, it was a partial write and is truncated. A `recovery` event records how many bytes were discarded. Everything before that line is intact by construction — this is the main reason for a line-delimited text format over a binary one.
+
+**Byte fidelity.** `rx` payloads are the bytes as read, never normalised, re-encoded, or line-ending-converted. The `bin` export path concatenates them and is required to hash-match the source. Decoding to text happens only at display time, and a later baud rate change reinterprets nothing that was already recorded.
+
+**Sequence integrity.** `seq` is gap-free and monotonic per device. A gap would be indistinguishable from data loss, so the recorder allocates sequence numbers under the same lock that appends.
+
+## Cursors
+
+A cursor is a sequence number. `read_since(cursor, max_bytes)` returns records after it plus the next cursor to use.
+
+Cursors remain valid until the ring evicts their data, at which point queries return an explicit `data_aged_out` error carrying the oldest available sequence number. They never return empty results for aged-out ranges — an agent resuming after a long pause must be able to distinguish "nothing new happened" from "you missed 40 minutes".
+
+Truncation and repeated-line collapsing operate on the returned view, never on cursor arithmetic. Reading a stream in chunks with cursors always yields exactly the same records as reading it whole, regardless of how the view was compressed for presentation.
+
+## Query layer
+
+Reads pass through transformations that exist so a display surface — a terminal, a browser, or an agent's context window — is not overwhelmed by a firehose. The same code serves all three.
+
+**Line assembly.** Chunks are joined into lines. A trailing incomplete line is marked as such and never matched by `wait_for`, which is what prevents the classic partial-read bug where `Temp: 25` matches before `.7 C` arrives.
+
+**Binary detection.** A region whose proportion of invalid UTF-8 crosses a threshold is presented as a length plus a hex preview of the first 64 bytes rather than as replacement characters. Raw bytes remain available on request and in `bin` export.
+
+**Repeated-line collapsing.** Three or more consecutive identical lines collapse to one line plus a count and a time range.
+
+**Filtering.** Regex over assembled lines. Out-of-band events bypass filters, always.
+
+**Bounding.** For agent clients, results are capped (8KB default) with a continuation cursor.
+
+## Export formats
+
+All three share one implementation; the CLI and the GUI are both callers, and their outputs are required to be byte-identical for identical parameters.
+
+| Format | Content | Guarantee |
+|---|---|---|
+| `jsonl` | The stream as stored | Lossless; replays to an equivalent view |
+| `txt` | `timestamp content` per line; events prefixed `# `; binary annotated `# [96 bytes binary] <hex>` | Human-readable |
+| `bin` | `rx` payloads concatenated, nothing else | Byte-exact; hash-matches the source |
+
+`bin` cannot be filtered. A filtered byte stream would be a plausible-looking file that silently is not what the device sent, and feeding that to a protocol decoder produces confident nonsense — the same failure mode this project exists to prevent.
+
+Ranges are selected by wall time (`--from`/`--to`), sequence number, relative duration (`--last 10m`), or `--boot` for the most recent boot marker to now. A range extending into evicted data produces a warning and a truncated result, never a silent partial.
