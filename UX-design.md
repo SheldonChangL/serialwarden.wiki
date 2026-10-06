@@ -99,6 +99,14 @@ Three things distinguish this from a conventional terminal's settings dialog:
 
 Arbitrary baud values are first-class — `74880` is typed, not chosen from a list, because ESP8266 boot output needs it and no standard list contains it.
 
+**Baud warning.**
+
+- The warning states its basis (the daemon's `explanation`). It shows "Source" / "See also" links when the basis is a chip fingerprint.
+- "Try N" is a measured trial. Possible outcomes: kept / didn't help (switched back) / couldn't be judged (switched back) / unconfirmed (stays, with a switch-back button) / another client changed it (left alone) / couldn't apply (nothing measured).
+- A trial makes at most two config changes. After a failed try it offers the next candidate.
+- Leaving the page mid-trial asks first.
+- The warning re-reads decode health every 10 s while visible. Its staleness gate also uses `newest_sample_t_wall`.
+
 ## Approval card
 
 Appears in the GUI when a gated write is requested, and as a desktop notification when the GUI is not focused. Equally actionable from `serialwarden approvals`.

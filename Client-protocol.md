@@ -40,6 +40,34 @@ Configuration is shared state. A change applies to the device and therefore to e
 
 Saving a configuration and applying it to the open port are separate outcomes. `set_config` always saves first, so the next open applies the new settings. The live apply on the already-open port can still be refused by the driver. One example is a macOS PL2303 that returned `EINVAL` for live baud changes. A refusal is still a successful reply, because the change was saved, with `applied: false`, `apply: "failed"` and the driver's `apply_error`. Until the device reconnects, the port keeps its previous settings. Clients must check `applied` before relying on the new settings. A request that matches the saved configuration records nothing (`changed: false`). If the port's last apply had failed, that same request retries the apply and records `config_reapplied` instead of `config_change`. The daemon never reopens the port by itself to force a change through, because closing and reopening a tty toggles DTR/RTS and can reset the board. Unplug/replug, or `serialwarden run <device> -- true`, reopens it with the saved settings.
 
+**`GET /api/devices/:id/config` → `decode_health`.**
+
+```
+decode_health: {
+  checked_bytes:        number   // raw rx bytes recorded since the rate last changed (newest ≤ 8 KiB)
+  undecodable_ratio:    number   // non-text / (bytes − neutral); non-text = invalid UTF-8 + control chars
+                                 // other than \t \r \n ESC; neutral = NUL BEL BS VT FF SO SI DEL
+  text_lines:           number   // readable CR/LF-separated lines in the sample
+  binary_protocol:      "slip" | null
+  newest_sample_t_wall: string | null
+  port:                 "unknown" | "open" | "disconnected" | "leased"   // from connect/disconnect/lease events
+  connects:             number   // connect events seen; a change means the device reconnected
+  suggested_baud:       number | null   // = suggestion.baud
+  suggestion: null | {
+    baud: number,
+    basis: "history" | "fingerprint" | "direction" | "common",
+    mode_switch: boolean,      // readable at the current rate within 10 min in this connection, nothing arriving now is text
+    readable_bauds: number[],  // rates readable in this connection
+    tried_bauds: number[],     // rates tried in this connection without a readable line; not suggested again
+    alternatives: number[],    // next candidates by the same rules
+    fingerprint: null | { pattern, platform, source_url, also_see: string[], reason },
+    explanation: string
+  }
+}
+```
+
+`undecodable_ratio` is not "invalid UTF-8 bytes over the last 50 assembled lines". All evidence is scoped to the current connection, where a connection starts at `connect` / `system:connect`.
+
 ### Reading
 
 | Op | Parameters | Returns |
@@ -72,7 +100,7 @@ A line inside a `tail`/`read_since` reply, or a `subscribe` push, is:
 |---|---|---|
 | `write` | `device`, `data_b64` or `text`, `line_ending` | `allowed`, `denied` with reason, or blocks until an approval resolves |
 | `lease_acquire` | `device`, `command`, `timeout_s?` | Lease token; daemon closes its fd |
-| `lease_release` | `token`, `exit_code` | Daemon reopens and resumes recording |
+| `lease_release` | `token`, `exit_code` | Daemon reopens and resumes recording, and records the profile it reopened with (`config_change`, `changed_by: system:lease_end`) |
 
 `line_ending` is one of `lf`, `crlf`, `cr`, `none`. It is an explicit parameter rather than a client-side convention because sending the wrong line ending to a firmware CLI is a classic source of "the board ignored my command".
 

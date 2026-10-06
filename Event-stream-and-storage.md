@@ -66,6 +66,8 @@ Out-of-band facts about the device or the session.
 | `kick` / `demote` | `target`, `by` |
 | `recovery` | `discarded_bytes` — written at startup after an unclean shutdown |
 
+Every time the daemon opens the port, it records the saved profile it applied. The record is a `config_change` with `old: null`. Its `changed_by` is `system:connect` on a (re)connect, or `system:lease_end` when the daemon takes the port back after a lease (appended after `lease_end`). `applied`, `apply` and `apply_error` describe baud and framing. If the profile asserts DTR/RTS and the driver refused, the record also carries `control_line_error`. That refusal does not make `applied` false.
+
 Out-of-band events are always included in query results regardless of active filters. A filter is for narrowing which log lines you care about, never for hiding the fact that the device disconnected in the middle of them.
 
 ### gate
