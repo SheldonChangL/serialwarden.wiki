@@ -31,7 +31,7 @@ Requests carry an `id`; responses echo it. Requests are independently ordered â€
 | Op | Parameters | Returns |
 |---|---|---|
 | `list_devices` | â€” | Device IDs, paths, connection state, current config |
-| `get_config` | `device` | baud, data bits, parity, stop bits, flow control, DTR/RTS state, error counters (or unavailable) |
+| `get_config` | `device` | The saved config (baud, data bits, parity, stop bits, flow control, open-time DTR/RTS policy), error counters (or unavailable), and whether the open port runs it: `applied`, `apply` (`live` / `not_connected` / `failed`), `apply_error`, `last_applied` |
 | `set_config` | `device`, any config field | The saved config plus what happened: `changed`, `applied`, `apply` (`live` / `already_applied` / `not_connected` / `failed`), `apply_error` when `failed`. Records a `config_change` only if the config changed |
 | `set_control_line` | `device`, `dtr`, `rts` | New state; records a `control_line` event |
 | `dtr_pulse` | `device`, `duration_ms` | Records the pulse; deliberately a distinct op rather than a `set_control_line` parameter, so the rule engine and the audit trail can name it as "reset the board" |
@@ -39,6 +39,8 @@ Requests carry an `id`; responses echo it. Requests are independently ordered â€
 Configuration is shared state. A change applies to the device and therefore to every client; it is broadcast and recorded, and previously recorded data is not reinterpreted.
 
 Saving a configuration and applying it to the open port are separate outcomes. `set_config` always saves first, so the next open applies the new settings. The live apply on the already-open port can still be refused by the driver. One example is a macOS PL2303 that returned `EINVAL` for live baud changes. A refusal is still a successful reply, because the change was saved, with `applied: false`, `apply: "failed"` and the driver's `apply_error`. Until the device reconnects, the port keeps its previous settings. Clients must check `applied` before relying on the new settings. A request that matches the saved configuration records nothing (`changed: false`). If the port's last apply had failed, that same request retries the apply and records `config_reapplied` instead of `config_change`. The daemon never reopens the port by itself to force a change through, because closing and reopening a tty toggles DTR/RTS and can reset the board. Unplug/replug, or `serialwarden run <device> -- true`, reopens it with the saved settings.
+
+`config` in a `get_config` reply is the *saved* configuration, which is what the next open applies. A client showing it as the port's current setting must first check `applied`. `apply: "failed"` means the last application to the open port failed: `apply_error` says why, and `last_applied` gives the last configuration the port accepted. That is the best known state of the port, not a read-back.
 
 **`GET /api/devices/:id/config` â†’ `decode_health`.**
 
@@ -130,7 +132,7 @@ Tools exposed:
 | Tool | Purpose |
 |---|---|
 | `list_devices` | Enumerate devices and their state |
-| `get_config` | Read port settings and error counters |
+| `get_config` | Read the saved port settings, whether the port is running them (`applied`, `apply_error`, `last_applied`), and error counters |
 | `tail` | Last N lines, optionally filtered |
 | `read_since` | Resume from a cursor |
 | `wait_for` | Block until a pattern appears or timeout |
