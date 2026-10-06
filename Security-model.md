@@ -1,6 +1,6 @@
 # Security model
 
-serialwrap is a localhost developer tool, not a multi-tenant service. Its threat model is correspondingly narrow — but within that scope, one property is unusual enough to organise the whole design around: **writes to a serial port can be physically irreversible**.
+SerialWarden is a localhost developer tool, not a multi-tenant service. Its threat model is correspondingly narrow — but within that scope, one property is unusual enough to organise the whole design around: **writes to a serial port can be physically irreversible**.
 
 A deleted file comes back from git. An erased bootloader or a written OTP fuse means desoldering the chip or recovering over JTAG. The blast radius of a mistaken write exceeds anything a coding agent normally has access to, and the mistake need not be malicious — an agent that misreads a log and confidently sends `flash_erase` has done permanent damage with good intentions.
 
@@ -71,7 +71,7 @@ Matching is against decoded bytes, so a hex-encoded write is evaluated on what t
 
 ### Approval flow
 
-A pending request surfaces in the GUI as a card and via desktop notification, and is equally actionable from `serialwrap approvals`. It shows:
+A pending request surfaces in the GUI as a card and via desktop notification, and is equally actionable from `serialwarden approvals`. It shows:
 
 - **Who** — client name, verified pid, type, and how many write requests it has made this session
 - **What** — the bytes in both readable and hex form
@@ -109,6 +109,13 @@ The daemon binds to `127.0.0.1` only. There is no authentication layer, no TLS, 
 
 This is a real limitation for the lab-machine case, and a deliberate one: an authentication layer added before the core is proven on hardware would be a surface to get wrong for no v1 benefit. Token authentication and TLS are v2.
 
+Binding to loopback does not stop the developer's own browser from reaching the API on behalf of some other website. The web server therefore also rejects (with 403):
+
+- requests whose `Host` header is not `localhost`, a `127.0.0.0/8` address, or `[::1]`, on any port. This blocks DNS rebinding, where a hostile domain is re-pointed at `127.0.0.1`.
+- requests carrying an `Origin` that is not one of those hosts. This covers cross-site form or `no-cors` POSTs, such as a page "approving" a pending agent write, and cross-site WebSocket connections to the live log stream.
+
+Clients that send neither header, such as the CLI and curl, are unaffected. So is an `ssh -L` tunnel on a different local port.
+
 ## Local privilege
 
 The daemon runs as the invoking user, not root, and requires only the group membership or driver access needed to open the device — `dialout` on Linux, a vendor driver on macOS. The socket is user-owned with `0600` permissions. Any local process running as that user can connect, which is consistent with the trust model: a process running as you can already open the serial device directly.
@@ -117,7 +124,7 @@ The daemon runs as the invoking user, not root, and requires only the group memb
 
 Stated plainly, because a security page that implies more coverage than it has is worse than none:
 
-- **A malicious local process running as the same user.** It can connect to the socket, or bypass serialwrap and open the device directly.
+- **A malicious local process running as the same user.** It can connect to the socket, or bypass SerialWarden and open the device directly.
 - **A compromised firmware image.** Nothing here validates what gets flashed; lease mode hands the port to whatever tool the operator invoked.
 - **An operator who approves everything.** The gate raises a decision to a human; it cannot make that decision good. The context shown on the approval card is the mitigation, and it is a partial one.
 - **Physical access.** Anyone at the bench can unplug the board and attach their own adapter.

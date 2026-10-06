@@ -7,7 +7,7 @@ One long-lived daemon owns every serial device it manages. Clients — the web G
 ```mermaid
 flowchart TB
   DEV["/dev/cu.usbserial-1420"] --> D
-  subgraph D["serialwrapd"]
+  subgraph D["serialwardend"]
     IO["Port I/O<br/>termios, DTR/RTS"]
     REC["Recorder<br/>JSONL segments + ring"]
     QRY["Query layer<br/>cursors, filters, collapsing"]
@@ -52,7 +52,7 @@ Existing tools (`esptool`, `openocd`, `stm32flash`) speak to device nodes, not t
 
 **PTY passthrough** — present a synthetic `/dev/ttys00N` and forward bytes. Data forwarding is easy, but DTR/RTS control lines do not automatically traverse a PTY, and `esptool`'s bootloader entry depends on precise DTR/RTS timing. On Linux this can be handled by intercepting `TIOCMSET`; macOS PTY ioctl support is incomplete enough that a faithful implementation is not realistic.
 
-**Lease** — `serialwrap run -- esptool write_flash ...` closes the daemon's fd, spawns the subprocess against the real device, and reclaims the port when it exits. Recording pauses for the duration and the gap is written into the stream as a bounded event.
+**Lease** — `serialwarden run -- esptool write_flash ...` closes the daemon's fd, spawns the subprocess against the real device, and reclaims the port when it exits. Recording pauses for the duration and the gap is written into the stream as a bounded event.
 
 v1 uses lease. It is simpler, works identically on both platforms, and is *more honest*: the gap genuinely exists, and marking it explicitly is better than a passthrough that might silently reorder or drop control-line semantics. An agent reading across a lease boundary sees an event telling it the stream was interrupted, and cannot mistake post-flash boot output for a continuation of pre-flash state. PTY passthrough is deferred to v2, Linux first.
 
@@ -89,7 +89,7 @@ These are the places where macOS and Linux genuinely diverge, and how each is ha
 | Error counters | `TIOCGICOUNT` gives framing/overrun/parity | No equivalent ioctl | Reported where available; explicitly marked **unavailable** on macOS rather than displayed as zero |
 | Peer credentials | `SO_PEERCRED` | `LOCAL_PEERCRED` / `getpeereid` | Abstracted behind one function; both tested |
 | Permissions | `dialout` group, udev rules | Driver install (CH340, CP210x) | Detected on open failure; error message names the specific fix |
-| Service | systemd user unit | launchd user agent | `serialwrap service install` writes the right one |
+| Service | systemd user unit | launchd user agent | `serialwarden service install` writes the right one |
 | Desktop notification | `notify-send` | `osascript` | Best-effort; failure never blocks the approval flow |
 
 The macOS error-counter gap is worth calling out as a design principle rather than a limitation: showing `framing 0` on a platform that cannot measure framing errors would actively mislead, because a zero there is exactly the signal an engineer uses to rule out a baud mismatch. Unavailable is displayed as unavailable.

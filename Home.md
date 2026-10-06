@@ -1,10 +1,10 @@
-# serialwrap
+# SerialWarden
 
 A serial port broker for firmware development. One daemon owns the port; humans, AI agents, and flashing tools all attach as clients.
 
 The premise: a serial port is a single-owner resource, but firmware development has become a multi-party activity. An engineer wants a terminal open. A flashing tool needs the same device node. An AI agent wants to watch the log. Today these three fight over one file descriptor, and the loser is usually the boot log — the part that mattered.
 
-serialwrap separates **ownership of the port** from **use of the data**. A daemon holds the device open and records continuously; everyone else queries a shared, timestamped, append-only stream.
+SerialWarden separates **ownership of the port** from **use of the data**. A daemon holds the device open and records continuously; everyone else queries a shared, timestamped, append-only stream.
 
 ## Documents
 
@@ -16,7 +16,7 @@ serialwrap separates **ownership of the port** from **use of the data**. A daemo
 | [Client protocol](Client-protocol) | UDS handshake, request set, MCP tool surface |
 | [Security model](Security-model) | Write gate, log-as-untrusted-data, audit trail, threat model |
 | [UX design](UX-design) | Screen specs and the interaction principles behind them |
-| [Task breakdown](https://github.com/SheldonChangL/serialwrap/blob/main/TASKS.md) | 24 tasks across 7 milestones, with acceptance criteria |
+| [Task breakdown](https://github.com/SheldonChangL/serialwarden/blob/main/TASKS.md) | 24 tasks across 7 milestones, with acceptance criteria |
 
 ## Status
 
@@ -27,8 +27,8 @@ protocol, the full CLI (`tail`/`write`/`config`/`clients`/`run`/`export`/
 write), the write gate and approval flow, the embedded web GUI (live log,
 timeline, approval cards, clients/audit/export panels), and packaging
 (Homebrew, a Linux install script/deb, launchd/systemd service units). See
-the [README](https://github.com/SheldonChangL/serialwrap#readme) for
-installation and [TASKS.md](https://github.com/SheldonChangL/serialwrap/blob/main/TASKS.md)
+the [README](https://github.com/SheldonChangL/serialwarden#readme) for
+installation and [TASKS.md](https://github.com/SheldonChangL/serialwarden/blob/main/TASKS.md)
 for the full task-by-task history.
 
 Target platforms are macOS and Linux, shipped as a single Rust binary.

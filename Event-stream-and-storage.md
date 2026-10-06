@@ -83,7 +83,7 @@ Write requests and their outcomes, including the ones that never reached the dev
 ## Storage layout
 
 ```
-~/.local/share/serialwrap/            (or ~/Library/Application Support/serialwrap/)
+~/.local/share/serialwarden/            (or ~/Library/Application Support/serialwarden/)
   devices/
     usb-1a86_7523_A5069RR4/
       profile.json                    port settings, persisted per device

@@ -1,4 +1,4 @@
-**serialwrap**
+**SerialWarden**
 
 [Home](Home)
 
@@ -11,5 +11,5 @@
 - [UX design](UX-design)
 
 *Implementation*
-- [Task breakdown](https://github.com/SheldonChangL/serialwrap/blob/main/TASKS.md)
-- [Repository](https://github.com/SheldonChangL/serialwrap)
+- [Task breakdown](https://github.com/SheldonChangL/serialwarden/blob/main/TASKS.md)
+- [Repository](https://github.com/SheldonChangL/serialwarden)

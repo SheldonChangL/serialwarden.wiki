@@ -95,7 +95,7 @@ Arbitrary baud values are first-class — `74880` is typed, not chosen from a li
 
 ## Approval card
 
-Appears in the GUI when a gated write is requested, and as a desktop notification when the GUI is not focused. Equally actionable from `serialwrap approvals`.
+Appears in the GUI when a gated write is requested, and as a desktop notification when the GUI is not focused. Equally actionable from `serialwarden approvals`.
 
 ```
 ┌────────────────────────────────────────────┐
@@ -179,5 +179,5 @@ Each row is a record in the main stream, which is why "jump to the log at that m
 ## Deliberate omissions in v1
 
 - **No tabs for multiple devices.** One device per browser tab. Multi-device layout is a real need for bench work with several boards, and doing it well means solving cross-device time alignment — a v2 feature, not a v1 tab bar.
-- **No terminal emulation.** Line-oriented firmware CLIs work well here; a full-screen VT100 application does not, and `serialwrap run -- screen` remains the answer for that case.
+- **No terminal emulation.** Line-oriented firmware CLIs work well here; a full-screen VT100 application does not, and `serialwarden run -- screen` remains the answer for that case.
 - **No themes or layout customisation.** Light and dark follow the system.

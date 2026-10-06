@@ -43,7 +43,7 @@ Adding an AI agent to this environment does not merely extend the contention pro
 
 - **Protocol decoding.** No Modbus/CAN/SLIP parsers. Export raw bytes and let existing tools do it.
 - **Remote multi-user access.** The daemon binds to localhost; remote use is SSH port-forwarding. No authentication layer, no TLS.
-- **Being a terminal emulator.** No VT100 emulation, no full-screen TUI application support. serialwrap is a broker and a log surface, not a replacement for `screen` when you genuinely need an interactive terminal — though for the common case of a line-oriented firmware CLI, it is.
+- **Being a terminal emulator.** No VT100 emulation, no full-screen TUI application support. SerialWarden is a broker and a log surface, not a replacement for `screen` when you genuinely need an interactive terminal — though for the common case of a line-oriented firmware CLI, it is.
 - **Windows support.** Deferred; the COM port and overlapped I/O model differs enough to warrant separate design.
 - **PTY passthrough.** See [Architecture](Architecture#lease-versus-pty-passthrough) for why lease mode was chosen instead for v1.
 

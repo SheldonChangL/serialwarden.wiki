@@ -1,6 +1,6 @@
 # Client protocol
 
-Clients reach the daemon over a Unix domain socket at `$XDG_RUNTIME_DIR/serialwrap.sock` (Linux) or `~/.serialwrap/serialwrap.sock` (macOS). The wire format is newline-delimited JSON, sharing the `wrap-proto` type definitions with the storage layer so a record read from disk and a record pushed to a subscriber are the same shape.
+Clients reach the daemon over a Unix domain socket at `$XDG_RUNTIME_DIR/serialwarden.sock` (Linux) or `~/.serialwarden/serialwarden.sock` (macOS). The wire format is newline-delimited JSON, sharing the `warden-proto` type definitions with the storage layer so a record read from disk and a record pushed to a subscriber are the same shape.
 
 The web GUI reaches the same request set over HTTP and WebSocket, served by the daemon on `127.0.0.1`.
 
@@ -89,10 +89,10 @@ A write that requires approval blocks the requesting call until a decision or th
 
 ## MCP tool surface
 
-`serialwrap mcp` runs an MCP server over stdio and bridges to the socket, registering as `client_type: agent`. Registration:
+`serialwarden mcp` runs an MCP server over stdio and bridges to the socket, registering as `client_type: agent`. Registration:
 
 ```bash
-claude mcp add serialwrap -- serialwrap mcp
+claude mcp add serialwarden -- serialwarden mcp
 ```
 
 Tools exposed:
