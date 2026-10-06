@@ -32,11 +32,13 @@ Requests carry an `id`; responses echo it. Requests are independently ordered �
 |---|---|---|
 | `list_devices` | — | Device IDs, paths, connection state, current config |
 | `get_config` | `device` | baud, data bits, parity, stop bits, flow control, DTR/RTS state, error counters (or unavailable) |
-| `set_config` | `device`, any config field | New config; broadcasts a `config_change` event to all clients |
+| `set_config` | `device`, any config field | The saved config plus what happened: `changed`, `applied`, `apply` (`live` / `already_applied` / `not_connected` / `failed`), `apply_error` when `failed`. Records a `config_change` only if the config changed |
 | `set_control_line` | `device`, `dtr`, `rts` | New state; records a `control_line` event |
 | `dtr_pulse` | `device`, `duration_ms` | Records the pulse; deliberately a distinct op rather than a `set_control_line` parameter, so the rule engine and the audit trail can name it as "reset the board" |
 
 Configuration is shared state. A change applies to the device and therefore to every client; it is broadcast and recorded, and previously recorded data is not reinterpreted.
+
+Saving a configuration and applying it to the open port are separate outcomes. `set_config` always saves first, so the next open applies the new settings. The live apply on the already-open port can still be refused by the driver. One example is a macOS PL2303 that returned `EINVAL` for live baud changes. A refusal is still a successful reply, because the change was saved, with `applied: false`, `apply: "failed"` and the driver's `apply_error`. Until the device reconnects, the port keeps its previous settings. Clients must check `applied` before relying on the new settings. A request that matches the saved configuration records nothing (`changed: false`). If the port's last apply had failed, that same request retries the apply and records `config_reapplied` instead of `config_change`. The daemon never reopens the port by itself to force a change through, because closing and reopening a tty toggles DTR/RTS and can reset the board. Unplug/replug, or `serialwarden run <device> -- true`, reopens it with the saved settings.
 
 ### Reading
 
@@ -105,11 +107,20 @@ Tools exposed:
 | `read_since` | Resume from a cursor |
 | `wait_for` | Block until a pattern appears or timeout |
 | `write` | Send bytes, subject to the gate |
-| `set_config` | Change baud or framing (recorded, allowed) |
+| `set_config` | Change baud or framing (recorded, allowed). The result says whether the port took it (`applied`, `apply`, `apply_error`, and a `note` when it did not) |
 | `dtr_pulse` | Reset the board (gated — it physically resets hardware) |
 | `export` | Produce a file in one of the three formats |
 
 Every tool result carries, alongside the data: the sequence number of each line, the next cursor, and any out-of-band events in range.
+
+**Out-of-band events in tool results.** `list_devices`, `get_config` and `wait_for` results carry `events`: out-of-band events recorded since this MCP session last reported them for that device. A session's first call for a device starts from that moment, never from the device's recorded history; use `tail`, `read_since` or `export` for history. `tail` carries the new events within its recent window, and `read_since` carries every event in its cursor range.
+
+`events` is capped at roughly 8 KB (the default `max_result_bytes`) and keeps the newest. Every such result has `events_truncated` (bool). When it is `true`, the result also has:
+
+- `events_omitted`: number of events left out
+- `events_omitted_ranges`: `[{"device", "first_seq", "last_seq", "count"}]`, one per affected device
+
+Omitted events are not delivered again by later calls. Fetch them with `read_since` using `cursor = first_seq`.
 
 ### Result shaping for agents
 

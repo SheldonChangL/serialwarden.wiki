@@ -29,7 +29,7 @@ Five surfaces: the main log view, the port settings popover, the approval card, 
 │ ▌ 10:32:01 – 10:32:47  esptool held the port (flashing)          │  event band
 │ 10:32:47.910  ets Jul 29 2019 rst:0x1 (POWERON_RESET)            │
 │ ▌ E (4102) sensor: read timeout · repeated 4,213× — expand       │  collapsed
-│ 10:34:11.870  [96 bytes binary — view as hex]                    │
+│ 10:34:11.870  96 bytes of binary · view as hex                   │
 │ ▌ TX · claude-code (agent)  status␊         whitelist            │  tx echo
 │ 10:34:12.443  status: uptime 84s, heap 182KB   wait_for matched  │
 │ 10:34:15.001  +2.3s  fw v2.4.1-rc2 (a3f19c2)                     │  gap chip
@@ -55,7 +55,13 @@ Precision is host-side arrival, not device emission. USB buffering distorts it; 
 
 ### Density controls
 
-Repeated lines collapse with a count and time range, expandable in place. Binary regions collapse to a chip showing byte count, expandable to a hex view. Both operate on the display only — the underlying records are untouched and exports are unaffected.
+Repeated lines collapse with a count and time range, expandable in place. Repeated-line collapsing operates on the display only — the underlying records are untouched and exports are unaffected. Binary rows are handled differently:
+
+**Binary rows show their bytes.** A binary row of 32 bytes or fewer shows its hex inline, with no click: `08:49:47.423  08 88 8f 08 3e 06 81 e6 c4 08`. A longer row collapses to `N bytes of binary · view as hex` and expands on click, previewing the first 64 bytes per line. Adjacent binary fragments (no text row, event or gap between them, within 20 ms) are shown as one run with `· N fragments`; hovering lists each fragment's seq, time and size, and the run's first fragment sets its timestamp. The CLI and MCP still report each fragment as its own line. A merged run is one display row only.
+
+A trailing CR/LF in a `tx` record does not make it binary; it is shown escaped (`ATS?\r`).
+
+**Why.** The earlier spec hid every binary row behind a click because 96 bytes of hex in one line looks bad. That rule was written for the long case and applied to the short one: a 1-byte row has nothing to hide, so collapsing it saved no space and cost a click per row. It fails exactly when it matters, because a screen full of binary is usually a wrong baud rate, and recognizing that needs the bytes themselves (rows nearly identical, a regular rhythm), which the CLI always showed. Fragments are merged because the daemon splits a read at every CR/LF byte, so one burst arrives as rows of 1, 4 and 6 bytes that are transfer artifacts, not events. Bursts further apart than 20 ms stay separate rows on purpose: their similarity to each other is the signal. Do not change the 32-byte threshold or the merge rule back to "binary is always collapsed" without re-reading issue #48.
 
 ### Status bar
 
