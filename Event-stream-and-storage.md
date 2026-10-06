@@ -58,7 +58,7 @@ Out-of-band facts about the device or the session.
 | `event` | Additional fields |
 |---|---|
 | `connect` / `disconnect` | `device_id`, `path`, `reason` |
-| `config_change` | `old`, `new` (baud, data bits, parity, stop bits, flow control), `client`, `applied` (bool), `apply` (`live` / `not_connected` / `failed`), `apply_error` (string, only when `failed`) |
+| `config_change` | `old`, `new` (baud, data bits, parity, stop bits, flow control), `changed_by`, `applied` (bool), `apply` (`live` / `not_connected` / `failed`), `apply_error` (string, only when `failed`) |
 | `config_reapplied` | `config`, `changed_by`, `applied`, `apply`, `apply_error` — recorded when an unchanged `set_config` retried a failed live apply |
 | `control_line` | `dtr`, `rts`, `client` |
 | `lease_start` / `lease_end` | `client`, `pid`, `command`, `exit_code`, `duration_ms` |
