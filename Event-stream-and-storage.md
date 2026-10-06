@@ -116,6 +116,8 @@ Cursors remain valid until the ring evicts their data, at which point queries re
 
 Truncation and repeated-line collapsing operate on the returned view, never on cursor arithmetic. Reading a stream in chunks with cursors always yields exactly the same records as reading it whole, regardless of how the view was compressed for presentation.
 
+One `rx` record often completes several lines, and they all carry that record's `seq`, but a cursor can only point at a record. So a capped `read_since` page always ends on a record boundary: it never returns some of a record's lines and leaves the rest for the next page. A single record larger than the cap is returned whole, over the cap, so that paging always makes progress.
+
 ## Query layer
 
 Reads pass through transformations that exist so a display surface — a terminal, a browser, or an agent's context window — is not overwhelmed by a firehose. The same code serves all three.
